@@ -414,7 +414,7 @@ void App::tick(uint32_t ms, const Touch& t) {
       if (s.acq != ACQ_SAMPLE && !s.dmm) { acqKeep_ = s.acq; s.acq = ACQ_SAMPLE; toast("処理が間に合わないため SAMPLE に切り替えました", 4000); dirty(); }
     }
   }
-  if (s.dmm) drawDmm();
+  if (s.dmm) { uint32_t t0 = hw_->micros(); drawDmm(); prof.dmm += hw_->micros() - t0; }
   else if (newFrame_ || redraw_ || lvlShow_ > ms - 100) {
     uint32_t t0 = hw_->micros();
     if (f_) frame(*f_);

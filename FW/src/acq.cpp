@@ -275,6 +275,7 @@ void Acq::procDec(uint64_t wp) {
   wp &= ~1ull;
   while (rp_ < wp) {
     uint32_t o = rp_ % RING_WORDS, n = (uint32_t)std::min<uint64_t>(RING_WORDS - o, wp - rp_);
+    n = std::min<uint32_t>(n, 4096);                // 2CH分をキャッシュに載ったまま読めるように区切る
     const uint16_t* p = ring_ + o;
     if (nch_ == 2) {
       decimate(0, p + par_, n - par_);
@@ -306,6 +307,10 @@ void Acq::procDec(uint64_t wp) {
     return;
   }
 
+  if (!haveTrig_ && !c_.single && pending()) {      // 表示が前の波形を使うまでは、探索も写しもしない
+    sp_ = w; armR_ = armF_ = false; waitFrom_ = w;
+    return;
+  }
   if (!haveTrig_) {
     uint64_t oldest = w > HN - 64 ? w - (HN - 64) : 0;
     uint64_t lo = std::max(base_, oldest) + pre_;

@@ -29,9 +29,9 @@ struct AcqCfg {
 };
 
 struct Pt { int16_t mn, mx; };            // コードx16。電圧が高いほど大きい
-static const int MAX_PTS = 10400;
-static const uint32_t RAW_LIMIT = 10000;  // 画面全体がこの語数以下なら間引かない
-static const int DEC_TARGET = 4000;       // 間引き時の1画面の点数の目安
+static const int MAX_PTS = 20200;
+static const uint32_t RAW_LIMIT = 20000;  // 画面全体がこの語数以下なら間引かない(100us/divまで)
+static const int DEC_TARGET = 2500;       // 間引き時の1画面の点数の目安
 
 struct Frame {
   Pt* p[2] = {nullptr, nullptr};

@@ -75,7 +75,7 @@ class App {
   Id focus = I_TDIV;
   Tab tab = T_CH1;
   bool run = true;
-  struct Prof { uint32_t calc = 0, plot = 0, other = 0, draws = 0; } prof;  // 処理時間[us]の合計
+  struct Prof { uint32_t calc = 0, plot = 0, other = 0, draws = 0, dmm = 0, dmms = 0; } prof;  // 処理時間[us]の合計
   const char* status(char* b, size_t n);             // ログ用: 今の設定と状態
   void redrawAll() { plotKey_ = 0; redraw_ = true; }
   void press(Id id);

@@ -18,13 +18,18 @@ static uint32_t hs(const char* t, uint32_t h) { return fnv(t, strlen(t), h); }
 void App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std::function<void(M5Canvas&)>& fn, bool force) {
   hash |= 1;
   if (!force && hash_[slot] == hash) return;
-  M5Canvas cv;
-  cv.setPsram(w * h > 82000);                        // 小さいものは内部RAMで速く描く
-  cv.setColorDepth(16);
-  if (!cv.createSprite(w, h)) { cv.setPsram(true); if (!cv.createSprite(w, h)) return; }
-  cv.fillScreen(BG);
-  fn(cv);
-  if (!hw_->blitSprite(x, y, w, h, (const uint16_t*)cv.getBuffer())) cv.pushSprite(d_, x, y);
+  // 内部RAMの小さな帯に分けて描く。帯の外は切り取るので、fnは全体の座標で描けばよい
+  static uint16_t band[24000];
+  const int bh = std::min<int>(h, sizeof band / 2 / w);
+  for (int y0 = 0; y0 < h; y0 += bh) {
+    const int n = std::min(bh, h - y0);
+    M5Canvas cv;
+    cv.setBuffer(band - y0 * w, w, h, 16);
+    cv.setClipRect(0, y0, w, n);
+    cv.fillRect(0, y0, w, n, BG);
+    fn(cv);
+    if (!hw_->blitSprite(x, y + y0, w, n, band)) d_->pushImage(x, y + y0, w, n, (const lgfx::swap565_t*)band);
+  }
   hash_[slot] = hash;
 }
 
@@ -368,9 +373,10 @@ void App::drawDmm() {
   uint32_t key = dm_.seq * 64 + dmOk_ * 32 + hold_ * 16 + rel_ * 8 + s.dmode + histN_ * 7;
   if (key == seen && hash_[11]) return;
   seen = key;
-  // 横に5段に分け、内部RAMに収まる大きさで描く
+  prof.dmms++;
+  // 横に5段に分け、数値と棒は毎回、細かい値は3回に1回、推移は5回に1回描く
   static const int BY[6] = {0, 64, 184, 244, 360, 512};
-  for (int c = 0; c < 2; c++) for (int p = 0; p < 5; p++) region(11 + c * 5 + p, 4 + c * 532, 60 + BY[p], 526, BY[p + 1] - BY[p], p ? key : hold_ + rel_ * 2 + s.dmode * 4 + div20_[c] * 16 + 500, [&](M5Canvas& v) {
+  for (int c = 0; c < 2; c++) for (int p = 0; p < 5; p++) region(11 + c * 5 + p, 4 + c * 532, 60 + BY[p], 526, BY[p + 1] - BY[p], p ? (p < 3 ? dm_.seq : p == 3 ? dm_.seq / 3 : dm_.seq / 5) * 64 + (key & 63) + hold_ * 7 * dm_.seq + (histN_ < 3) : hold_ + rel_ * 2 + s.dmode * 4 + div20_[c] * 16 + 500, [&](M5Canvas& v) {
     const int o = BY[p];
     const auto& r = dm_.ch[c];
     char b[32];
