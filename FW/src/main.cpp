@@ -37,8 +37,9 @@ void loop() {
   if (millis() - rep > 5000) {            // 動作状況 (USBシリアル)
     auto& p = app.prof;
     float n = p.draws ? p.draws : 1;
-    Serial.printf("loop %.1f/s  draw %.1f/s (calc %.1f plot %.1f ms)  other %.1f ms  frames %lu  overrun %lu  acq load %.0f%%  heap %u%s\n",
-                  loops * 1000.f / (millis() - rep), p.draws * 1000.f / (millis() - rep), p.calc / n / 1000, p.plot / n / 1000, p.other / 1000.f / loops,
+    char st[64];
+    Serial.printf("[%s] loop %.1f/s  draw %.1f/s (calc %.1f plot %.1f ms)  other %.1f ms  frames %lu  overrun %lu  acq load %.0f%%  heap %u%s\n",
+                  app.status(st, sizeof st), loops * 1000.f / (millis() - rep), p.draws * 1000.f / (millis() - rep), p.calc / n / 1000, p.plot / n / 1000, p.other / 1000.f / loops,
                   (unsigned long)acq.stat.frames, (unsigned long)acq.stat.overrun, acq.stat.load * 100, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                   hw.fast() ? "" : "  (slow blit)");
     p = {};

@@ -203,7 +203,7 @@ void App::press(Id id) {
     case I_MPAGE: s.mpage ^= 1; if (s.mch == 0) s.mch = 1; s.meas = 1; ap = false; break;
     case I_CMODE: s.cmode = (s.cmode + 1) % 3; focus = s.cmode ? I_CA : I_TDIV; ap = false; break;
     case I_CSRC: s.csrc ^= 1; ap = false; break;
-    case I_ACQ: s.acq = (s.acq + 1) % 3; break;
+    case I_ACQ: acqKeep_ = -1; s.acq = (s.acq + 1) % 3; break;
     case I_INTERP: s.sinc ^= 1; ap = false; break;
     case I_GRID: s.grid ^= 1; ap = false; break;
     case I_LINE: s.thick ^= 1; ap = false; break;
@@ -212,7 +212,7 @@ void App::press(Id id) {
     case I_CALOUT: s.calOut ^= 1; hw_->setCal(s.calOut); ap = false; break;
     case I_DEFAULT:
       if (now_ >= defAt_) { defAt_ = now_ + 3000; return; }
-      { Settings t; memcpy(t.zero, s.zero, sizeof t.zero); memcpy(t.gain, s.gain, sizeof t.gain); t.swapCh = s.swapCh; t.edgeNeg = s.edgeNeg; s = t; }
+      { Settings t; memcpy(t.zero, s.zero, sizeof t.zero); memcpy(t.gain, s.gain, sizeof t.gain); t.swapCh = s.swapCh; t.edgeNeg = s.edgeNeg; s = t; acqKeep_ = -1; }
       for (int c = 0; c < 2; c++) clampV(c);
       hw_->setBright(s.bright); hw_->setCal(s.calOut); defAt_ = 0; run = true; single_ = false; toast("初期設定に戻しました(校正値は残しています)"); break;
     case I_DMODE: s.dmode = (s.dmode + 1) % 3; rel_ = false; histN_ = 0; for (int c = 0; c < 2; c++) { dMin_[c] = 1e9f; dMax_[c] = -1e9f; } ap = false; break;
@@ -411,7 +411,7 @@ void App::tick(uint32_t ms, const Touch& t) {
     if (ms - ovAt_ > 3000) { ovAt_ = ms; ovSeen_ = acq_->stat.overrun; }
     else if (acq_->stat.overrun - ovSeen_ > 20) {
       ovSeen_ = acq_->stat.overrun;
-      if (s.acq != ACQ_SAMPLE && !s.dmm) { s.acq = ACQ_SAMPLE; toast("処理が間に合わないため SAMPLE に切り替えました", 4000); dirty(); }
+      if (s.acq != ACQ_SAMPLE && !s.dmm) { acqKeep_ = s.acq; s.acq = ACQ_SAMPLE; toast("処理が間に合わないため SAMPLE に切り替えました", 4000); dirty(); }
     }
   }
   if (s.dmm) drawDmm();
@@ -427,7 +427,21 @@ void App::tick(uint32_t ms, const Touch& t) {
   drawStrip();
   drawChrome();
   prof.other += hw_->micros() - t2;
-  if (needSave_ && ms - lastChange_ > 3000) { needSave_ = false; hw_->save(&s, sizeof s); }
+  if (needSave_ && ms - lastChange_ > 3000) {
+    needSave_ = false;
+    Settings t = s;
+    if (acqKeep_ >= 0) t.acq = acqKeep_;             // 自動の切り替えは保存しない
+    hw_->save(&t, sizeof t);
+  }
+}
+
+const char* App::status(char* b, size_t n) {
+  static const char* A[] = {"SAMPLE", "PEAK", "HI-RES"};
+  char t[24];
+  shortNum(t, tdiv(), "s");
+  if (s.dmm) snprintf(b, n, "DMM");
+  else snprintf(b, n, "%s/div %s %dch %s", t, A[s.acq], hwMask_ == 3 ? 2 : 1, !run ? "STOP" : roll_ ? "ROLL" : f_ && f_->triggered ? "TRIG" : "AUTO");
+  return b;
 }
 
 // 波形から列ごとの値・測定値を作る

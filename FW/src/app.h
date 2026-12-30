@@ -75,6 +75,7 @@ class App {
   Tab tab = T_CH1;
   bool run = true;
   struct Prof { uint32_t calc = 0, plot = 0, other = 0, draws = 0; } prof;  // 処理時間[us]の合計
+  const char* status(char* b, size_t n);             // ログ用: 今の設定と状態
   void redrawAll() { plotKey_ = 0; redraw_ = true; }
   void press(Id id);
   void adjust(Id id, int d);
@@ -129,6 +130,7 @@ class App {
   // タッチ
   bool down_ = false; int px_ = 0, py_ = 0, grab_ = 0, repDir_ = 0; Id repId_ = I_NONE; uint32_t repAt_ = 0;
   float gx_ = 0, gy_ = 0, pinX_ = 0, pinY_ = 0;
+  int acqKeep_ = -1;                                 // 自動でSAMPLEにしたときの元の方式(保存用)
   uint32_t ovSeen_ = 0, ovAt_ = 0, lastEnc_ = 0, defAt_ = 0;
   // DMMと自動処理
   int job_ = 0, step_ = 0, jcnt_ = 0;
