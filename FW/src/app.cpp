@@ -427,6 +427,8 @@ void App::tick(uint32_t ms, const Touch& t) {
   drawStrip();
   drawChrome();
   prof.other += hw_->micros() - t2;
+  const uint32_t t3 = hw_->micros();
+  if (hw_->flush()) { prof.sync += hw_->micros() - t3; prof.syncs++; }
   if (needSave_ && ms - lastChange_ > 3000) {
     needSave_ = false;
     Settings t = s;

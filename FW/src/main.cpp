@@ -38,9 +38,9 @@ void loop() {
     auto& p = app.prof;
     float n = p.draws ? p.draws : 1;
     char st[64];
-    Serial.printf("[%s] loop %.1f/s  draw %.1f/s (calc %.1f plot %.1f ms)  other %.1f ms  dmm %.1f/s %.1f ms  frames %lu  overrun %lu  acq load %.0f%%  heap %u%s\n",
+    Serial.printf("[%s] loop %.1f/s  draw %.1f/s (calc %.1f plot %.1f ms)  other %.1f ms  dmm %.1f/s %.1f ms  sync %.1f ms  frames %lu  overrun %lu  acq load %.0f%%  heap %u%s\n",
                   app.status(st, sizeof st), loops * 1000.f / (millis() - rep), p.draws * 1000.f / (millis() - rep), p.calc / n / 1000, p.plot / n / 1000, p.other / 1000.f / loops,
-                  p.dmms * 1000.f / (millis() - rep), p.dmm / 1000.f / (p.dmms ? p.dmms : 1),
+                  p.dmms * 1000.f / (millis() - rep), p.dmm / 1000.f / (p.dmms ? p.dmms : 1), p.sync / 1000.f / (p.syncs ? p.syncs : 1),
                   (unsigned long)acq.stat.frames, (unsigned long)acq.stat.overrun, acq.stat.load * 100, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                   hw.fast() ? "" : "  (slow blit)");
     p = {};

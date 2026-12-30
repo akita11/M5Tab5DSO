@@ -244,7 +244,7 @@ template <int ST> void Acq::decim(int ch, const uint16_t* p, uint32_t n) {
       p += k * ST; left -= k; d.cnt += k;
       if (d.cnt == D) { put(d.mn, d.mx); d = {0, 0, 0xFFFF, 0}; }
     }
-    if (D <= 8) {
+    if (D < 8) {
       for (; left >= D; left -= D) {
         uint32_t a = p[0], b = a;
         for (uint32_t i = 1; i < D; i++) { uint32_t w = p[i * ST]; if (w < a) a = w; if (w > b) b = w; }

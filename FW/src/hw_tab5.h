@@ -16,6 +16,7 @@ struct Tab5Hw : HwIf {
   bool blitColumn(int x, int y, int n, const uint16_t* b) override;
   bool blitSprite(int x, int y, int w, int h, const uint16_t* src) override;
   void blitDone(int x, int y, int w, int h) override;
+  bool flush() override;
   uint32_t micros() override;
   void initBlit();                      // 画面メモリの並びを調べる
   bool fast() const { return fb_; }
@@ -28,6 +29,7 @@ struct Tab5Hw : HwIf {
   void readInputs();
   bool demo_ = true, neg_ = false;
   Acq* acq_ = nullptr;
+  int fx0_ = 9999, fx1_ = -1;           // まだ反映していない範囲(x)
   bool swap_ = false;                   // 画素のバイト順が逆か
   uint16_t* fb_ = nullptr;              // 画面(0,0)の画素
   int dx_ = 0, dy_ = 0;                 // x, y が1増えたときの画素の移動量

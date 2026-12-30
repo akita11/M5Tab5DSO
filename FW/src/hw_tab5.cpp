@@ -237,10 +237,17 @@ bool Tab5Hw::blitSprite(int x, int y, int w, int h, const uint16_t* src) {
       else for (int k = 0; k < n; k++, s += w, d += dy_) *d = __builtin_bswap16(*s);
     }
   }
-  M5.Display.display(x, y, w, h);
+  blitDone(x, y, w, h);
   return true;
 }
-void Tab5Hw::blitDone(int x, int y, int w, int h) { if (fb_) M5.Display.display(x, y, w, h); }  // キャッシュから画面メモリへ
+// キャッシュから画面メモリへの書き戻しは範囲が広く時間がかかるので、1周に1回にまとめる
+void Tab5Hw::blitDone(int x, int, int w, int) { fx0_ = std::min(fx0_, x); fx1_ = std::max(fx1_, x + w - 1); }
+bool Tab5Hw::flush() {
+  if (!fb_ || fx1_ < fx0_) return false;
+  M5.Display.display(fx0_, 0, fx1_ - fx0_ + 1, M5.Display.height());
+  fx0_ = 9999; fx1_ = -1;
+  return true;
+}
 uint32_t Tab5Hw::micros() { return (uint32_t)esp_timer_get_time(); }
 
 void Tab5Hw::setBright(int pct) { M5.Display.setBrightness(pct * 255 / 100); }
