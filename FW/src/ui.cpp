@@ -19,12 +19,12 @@ void App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std:
   hash |= 1;
   if (!force && hash_[slot] == hash) return;
   M5Canvas cv;
-  cv.setPsram(true);
+  cv.setPsram(w * h > 82000);                        // 小さいものは内部RAMで速く描く
   cv.setColorDepth(16);
-  if (!cv.createSprite(w, h)) return;
+  if (!cv.createSprite(w, h)) { cv.setPsram(true); if (!cv.createSprite(w, h)) return; }
   cv.fillScreen(BG);
   fn(cv);
-  cv.pushSprite(d_, x, y);
+  if (!hw_->blitSprite(x, y, w, h, (const uint16_t*)cv.getBuffer())) cv.pushSprite(d_, x, y);
   hash_[slot] = hash;
 }
 
@@ -303,7 +303,7 @@ void App::drawStrip() {
   char b[32];
   bool msg = now_ < toastEnd_;
   if (msg) {
-    region(15, 0, 574, SW, 52, hs(toast_, 99), [&](M5Canvas& c) {
+    region(21, 0, 574, SW, 52, hs(toast_, 99), [&](M5Canvas& c) {
       box(c, PX, 2, PLOT_W, 48, CBLU);
       c.setFont(&fonts::lgfxJapanGothicP_24); c.setTextColor(TFT_WHITE); c.setTextDatum(middle_center); c.drawString(toast_, PX + PLOT_W / 2, 26);
     });
@@ -348,7 +348,7 @@ void App::drawStrip() {
     }
   }
   uint32_t h = fnv(t, sizeof t, 31 + n) ^ (n ? col[0] : 0) ^ (n ? col[n - 1] * 3 : 0);
-  region(15, 0, 574, SW, 52, h, [&](M5Canvas& c) {
+  region(21, 0, 574, SW, 52, h, [&](M5Canvas& c) {
     if (!n) return;
     int w = PLOT_W / std::max(n, 5);
     for (int i = 0; i < n; i++) {
@@ -368,43 +368,54 @@ void App::drawDmm() {
   uint32_t key = dm_.seq * 64 + dmOk_ * 32 + hold_ * 16 + rel_ * 8 + s.dmode + histN_ * 7;
   if (key == seen && hash_[11]) return;
   seen = key;
-  for (int c = 0; c < 2; c++) region(11 + c, 4 + c * 532, 60, 526, 512, key, [&](M5Canvas& v) {
+  // 横に5段に分け、内部RAMに収まる大きさで描く
+  static const int BY[6] = {0, 64, 184, 244, 360, 512};
+  for (int c = 0; c < 2; c++) for (int p = 0; p < 5; p++) region(11 + c * 5 + p, 4 + c * 532, 60 + BY[p], 526, BY[p + 1] - BY[p], p ? key : hold_ + rel_ * 2 + s.dmode * 4 + div20_[c] * 16 + 500, [&](M5Canvas& v) {
+    const int o = BY[p];
     const auto& r = dm_.ch[c];
     char b[32];
     const float k = scaleOf(c);
-    box(v, 0, 0, 526, 510, PANEL);
+    box(v, 0, -o, 526, 510, PANEL);
+    if (p == 0) {
     v.fillRoundRect(0, 0, 526, 8, 4, CHC[c]);
     v.setTextDatum(top_left); v.setFont(&fonts::DejaVu24); v.setTextColor(CHC[c]); v.drawString(c ? "CH2" : "CH1", 18, 22);
     v.setTextColor(DIM);
     snprintf(b, sizeof b, "%s  1:%d%s%s", s.dmode == 0 ? "DC" : s.dmode == 1 ? "AC" : "AC+DC", div20_[c] ? 20 : 2, rel_ ? "  REL" : "", hold_ ? "  HOLD" : "");
     v.drawString(b, 90, 22);
-    if (!dmOk_) return;
+    }
+    if (!dmOk_ || !p) return;
     float x = s.dmode == 0 ? r.dc : s.dmode == 1 ? r.acrms : hypotf(r.dc, r.acrms);
     float val = (x - (rel_ ? relV_[c] : 0)) * k;
-    if (r.clip) { v.setFont(&fonts::DejaVu40); v.setTextSize(1.7f); v.setTextColor(CRED); v.setTextDatum(middle_center); v.drawString("OVER", 263, 120); v.setTextSize(1); }
+    if (p != 1) {}
+    else if (r.clip) { v.setFont(&fonts::DejaVu40); v.setTextSize(1.7f); v.setTextColor(CRED); v.setTextDatum(middle_center); v.drawString("OVER", 263, 120 - o); v.setTextSize(1); }
     else {
       bool mv = fabsf(val) < .9995f && FS_VOLT[div20_[c]][gain_[c]] * k < 1;
       float a = mv ? val * 1000 : val;
       snprintf(b, sizeof b, mv ? "%+.1f" : fabsf(a) < 10 ? "%+.3f" : "%+.2f", a);
-      v.setFont(&fonts::DejaVu72); v.setTextSize(1.25f); v.setTextColor(TXT); v.setTextDatum(middle_right); v.drawString(b, 424, 122); v.setTextSize(1);
-      v.setFont(&fonts::DejaVu40); v.setTextColor(DIM); v.setTextDatum(middle_left); v.drawString(mv ? "mV" : "V", 434, 136);
+      v.setFont(&fonts::DejaVu72); v.setTextSize(1.25f); v.setTextColor(TXT); v.setTextDatum(middle_right); v.drawString(b, 424, 122 - o); v.setTextSize(1);
+      v.setFont(&fonts::DejaVu40); v.setTextColor(DIM); v.setTextDatum(middle_left); v.drawString(mv ? "mV" : "V", 434, 136 - o);
     }
     float fs = FS_VOLT[div20_[c]][gain_[c]];            // 棒グラフ
-    v.drawRect(18, 196, 490, 20, DIM);
+    if (p == 2) {
+    v.drawRect(18, 196 - o, 490, 20, DIM);
     int z = s.dmode == 0 ? 263 : 20, w = (int)(std::max(-1.f, std::min(1.f, x / fs)) * (s.dmode == 0 ? 243 : 486));
-    v.fillRect(std::min(z, z + w), 198, abs(w) + 1, 16, CHC[c]);
-    if (s.dmode == 0) v.drawFastVLine(263, 190, 32, TXT);
-    v.setFont(&fonts::DejaVu12); v.setTextColor(DIM); v.setTextDatum(top_right); eng(b, fs * k, "V", 3); v.drawString(b, 508, 222);
-    v.setTextDatum(top_left); if (s.dmode == 0) { snprintf(b, sizeof b, "-"); eng(b + 1, fs * k, "V", 3); } else strcpy(b, "0"); v.drawString(b, 18, 222);
+    v.fillRect(std::min(z, z + w), 198 - o, abs(w) + 1, 16, CHC[c]);
+    if (s.dmode == 0) v.drawFastVLine(263, 190 - o, 32, TXT);
+    v.setFont(&fonts::DejaVu12); v.setTextColor(DIM); v.setTextDatum(top_right); eng(b, fs * k, "V", 3); v.drawString(b, 508, 222 - o);
+    v.setTextDatum(top_left); if (s.dmode == 0) { snprintf(b, sizeof b, "-"); eng(b + 1, fs * k, "V", 3); } else strcpy(b, "0"); v.drawString(b, 18, 222 - o);
+    }
+    if (p == 3) {
     const char* nm[6] = {"MAX", "MIN", s.dmode == 0 ? "AC rms" : "DC", "Vpp", "FREQ", "PEAK"};
     float vv[6] = {dMax_[c] * k, dMin_[c] * k, (s.dmode == 0 ? r.acrms : r.dc) * k, (r.mx - r.mn) * k, r.freq > 0 ? r.freq : NAN, (fabsf(r.mx) > fabsf(r.mn) ? r.mx : r.mn) * k};
     for (int i = 0; i < 6; i++) {
-      int px = 18 + (i % 3) * 166, py = 248 + (i / 3) * 54;
+      int px = 18 + (i % 3) * 166, py = 248 - o + (i / 3) * 54;
       v.setFont(&fonts::DejaVu12); v.setTextColor(DIM); v.drawString(nm[i], px, py);
       v.setFont(&fonts::DejaVu24); v.setTextColor(TXT); if (fabsf(vv[i]) > 1e8f) vv[i] = NAN;
       eng(b, vv[i], i == 4 ? "Hz" : "V", 4, i != 4 && i != 3); v.drawString(b, px, py + 17);
     }
-    const int gy = 366, gh = 132;                       // 推移 (最近の約24秒)
+    }
+    if (p < 4) return;
+    const int gy = 366 - o, gh = 132;                       // 推移 (最近の約24秒)
     v.fillRect(18, gy, 490, gh, TFT_BLACK); v.drawRect(18, gy, 490, gh, GRIDC);
     int n = histN_;
     if (n > 1) {

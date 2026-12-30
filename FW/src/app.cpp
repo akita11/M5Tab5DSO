@@ -440,7 +440,7 @@ const char* App::status(char* b, size_t n) {
   char t[24];
   shortNum(t, tdiv(), "s");
   if (s.dmm) snprintf(b, n, "DMM");
-  else snprintf(b, n, "%s/div %s %dch %s", t, A[s.acq], hwMask_ == 3 ? 2 : 1, !run ? "STOP" : roll_ ? "ROLL" : f_ && f_->triggered ? "TRIG" : "AUTO");
+  else snprintf(b, n, "%s/div %s %dch T:CH%d%+.2fV %s", t, A[s.acq], hwMask_ == 3 ? 2 : 1, s.trigCh + 1, s.level, !run ? "STOP" : roll_ ? "ROLL" : f_ && f_->triggered ? "TRIG" : "AUTO");
   return b;
 }
 

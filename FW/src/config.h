@@ -23,8 +23,11 @@ static const uint32_t FS_HZ = 20000000;   // ADCのサンプルレート(2ch時�
 static const uint32_t BLOCK_WORDS = 2016; // DMA 1ブロック (4032byte = 64byte境界)
 static const uint32_t RING_BLOCKS = 32;
 static const uint32_t RING_WORDS = BLOCK_WORDS * RING_BLOCKS;  // 64512語 = 3.2ms
-static const uint16_t BIT_CHID = 1u << 10;
-static const uint16_t BIT_OVR = 1u << 11;
+// 語の並び: bit15..6=ADCのD9..D0, bit1=CHID, bit0=OVR
+// 値を上位に置くと、余分なビットを消さずに大小比較や積算ができて速い
+static const int DATA_SHIFT = 6;
+static const uint16_t BIT_CHID = 1u << 1;
+static const uint16_t BIT_OVR = 1u << 0;
 
 // ---- フルスケール(片側)[V]: [減衰比 0=1:2, 1=1:20][利得 0..3 = x1,x2.5,x5,x10] ----
 static const float FS_VOLT[2][4] = {{2.192f, 0.873f, 0.437f, 0.218f},

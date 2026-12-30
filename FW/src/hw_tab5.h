@@ -14,6 +14,7 @@ struct Tab5Hw : HwIf {
   bool demo() override { return demo_; }
   void acqChanged(const AcqCfg& c) override;
   bool blitColumn(int x, int y, int n, const uint16_t* b) override;
+  bool blitSprite(int x, int y, int w, int h, const uint16_t* src) override;
   void blitDone(int x, int y, int w, int h) override;
   uint32_t micros() override;
   void initBlit();                      // 画面メモリの並びを調べる

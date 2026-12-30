@@ -14,7 +14,7 @@ struct Bench{ Acq a; AcqCfg c; uint64_t wp=0; Sig s[2]; bool inv=false;
   Bench(){ a.begin(ring,malloc); for(auto&s:c.sc){s.lsb=2*FS_VOLT[1][0]/1024;s.zero=511.5f;} c.hyst=0.3f;}
   void block(){ for(uint32_t i=0;i<BLOCK_WORDS;i++,wp++){ int ch=c.chMask==3?(int)(wp&1):(c.chMask==2); double t=wp/(double)FS_HZ;
       double v=s[ch](t)/c.sc[ch].lsb+c.sc[ch].zero+(rand()%100-50)/200.; int k=(int)floor(v+.5); k=k<0?0:k>1023?1023:k;
-      ring[wp%RING_WORDS]=(1023-k)|(((ch^(inv?1:0)))?BIT_CHID:0);} a.process(wp);}
+      ring[wp%RING_WORDS]=(1023-k)<<DATA_SHIFT|(((ch^(inv?1:0)))?BIT_CHID:0);} a.process(wp);}
   const Frame* run(double sec){ uint64_t e=wp+(uint64_t)(sec*FS_HZ); while(wp<e){block(); if(auto f=a.takeFrame()) return f;} return nullptr;}
 };
 static float at0(const Frame&f,int ch){ float x=(0-f.t0[ch])/f.dt; int i=(int)floorf(x); float r=x-i; return ptVolt(f,ch,i)*(1-r)+ptVolt(f,ch,i+1)*r; }
@@ -49,6 +49,8 @@ int main(){
     CK(fabsf(o.ch[0].dc-1.5)<.02&&fabsf(o.ch[0].acrms-3/sqrtf(2))<.02&&fabsf(o.ch[0].freq-12345)<2&&fabsf(o.ch[1].dc+7)<.03&&o.ch[1].freq==0,"DMM dc %.3f ac %.4f f %.2f / %.3f ac %.4f",o.ch[0].dc,o.ch[0].acrms,o.ch[0].freq,o.ch[1].dc,o.ch[1].acrms); }
   { Bench b; b.s[0]=sine(5,2e3); b.s[1]=sine(1,1e3); b.c.tdiv=1e-3; b.c.mode=ACQ_HIRES; b.a.setCfg(b.c); auto f=b.run(.1); static float db[4096],w[16384]; int n=spectrum(*f,0,db,4096,w); int k=1; for(int i=1;i<n/2;i++) if(db[i]>db[k])k=i; float hz=k/(n*f->dt); CK(fabsf(hz-2000)<150&&fabsf(db[k]-20*log10f(5/sqrtf(2)))<1.6,"FFT n=%d ピーク %.0fHz %.2fdBV",n,hz,db[k]); }
   { Bench b; b.s[0]=sine(5,2e6); b.s[1]=sine(1,1e3); b.c.tdiv=500e-9; b.c.trigMode=TRIG_NORMAL; b.a.setCfg(b.c); auto f=b.run(.1); static float lo[PLOT_W],hi[PLOT_W]; curveColumns(*f,0,-2.5e-6,5e-9,true,lo,hi); float e=0; for(int x=0;x<PLOT_W;x++) e=fmaxf(e,fabsf((lo[x]+hi[x])/2-5*sinf(2*M_PI*2e6*(-2.5e-6+(x+.5)*5e-9)))); CK(e<.6,"sinc補間 2MHz 最大誤差 %.2fV/5V",e); }
+  for(float td:{5e-6f,20e-6f,100e-6f,1e-3f}) for(int md:{0,1,2}) for(int sl:{0,1,2}){ Bench b; b.s[0]=sine(5,4*FS_HZ/(double)RING_WORDS); b.s[1]=sine(1,4*FS_HZ/(double)RING_WORDS); b.c.tdiv=td; b.c.mode=(AcqMode)md; b.c.slope=(TrigSlope)sl; for(uint32_t i=0;i<RING_BLOCKS;i++) b.block(); b.wp=0; b.a.setCfg(b.c); int n=0,tr=0; for(int i=0;i<1000;i++){ b.wp+=20000+rand()%20001; b.wp&=~1ull; b.a.process(b.wp); if(auto f=b.a.takeFrame()){n++;tr+=f->triggered;} } if(tr<n*9/10||n<50) CK(false,"大きな塊: td %g mode %d slope %d 波形%d トリガ%d",td,md,sl,n,tr); if(md==1&&sl==0) printf("     塊 td %g: 波形%d トリガ%d overrun %u\n",td,n,tr,b.a.stat.overrun); }
+  { Bench b; b.c.mode=ACQ_HIRES; const double v0=(581-511.5)*b.c.sc[0].lsb,v1=(349-511.5)*b.c.sc[1].lsb; b.s[0]=[=](double){return v0;}; b.s[1]=[=](double){return v1;}; b.a.setCfg(b.c); auto f=b.run(.2); Meas m=measure(*f,0,-5e-3,5e-3),m2=measure(*f,1,-5e-3,5e-3); CK(fabs(m.mean-v0)<.003&&fabs(m2.mean-v1)<.003,"HI-RES 直流 %.4f %.4f",m.mean,m2.mean); }
   { Bench b; for(auto&s:b.s)s=sine(5,1e3); for(int m=0;m<4;m++){ b.c.tdiv=1e-3; b.c.dmm=m==3; b.c.mode=(AcqMode)(m%3); b.a.setCfg(b.c); b.block(); uint64_t w0=b.wp; auto t=std::chrono::steady_clock::now(); for(int i=0;i<20000;i++){w0+=BLOCK_WORDS; b.a.process(w0); b.a.takeFrame();} double s=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count(); printf("     PCでの速度 mode%d: %.0f Msps\n",m,20000.*BLOCK_WORDS/s/1e6);} }
   printf("NG=%d\n",fails); return fails;
 }

@@ -3,12 +3,15 @@
 #include <string.h>
 #include <algorithm>
 
-__attribute__((always_inline)) static inline int val(uint16_t w) { return (~w) & 1023; }  // 入力回路は反転なので電圧の向きに直す
+__attribute__((always_inline)) static inline int val(uint16_t w) { return 1023 - (w >> DATA_SHIFT); }  // 入力回路は反転なので電圧の向きに直す
 
-void Acq::begin(const uint16_t* ring, void* (*alloc)(size_t)) {
+void Acq::begin(const uint16_t* ring, void* (*alloc)(size_t), void* (*fast)(size_t)) {
   ring_ = ring;
   for (auto& f : fr_) for (auto& p : f.p) p = (Pt*)alloc(sizeof(Pt) * MAX_PTS);
-  for (auto& p : h_) p = (Pt*)alloc(sizeof(Pt) * HN);
+  for (auto& p : h_) {
+    p = fast ? (Pt*)fast(sizeof(Pt) * HN) : nullptr;
+    if (!p) p = (Pt*)alloc(sizeof(Pt) * HN);
+  }
 }
 
 void Acq::setCfg(const AcqCfg& c) {
@@ -23,7 +26,7 @@ void Acq::restart(uint64_t wp) {
   sp_ = waitFrom_ = raw_ ? rp_ : 0;
   if (!raw_) base_ = 0;
   hc_[0] = hc_[1] = 0;
-  for (auto& d : d_) d = {0, 0, 1 << 30, -1};
+  for (auto& d : d_) d = {0, 0, 0xFFFF, 0};
   haveTrig_ = armR_ = armF_ = ovr_ = false;
   dStart_ = rp_;
   for (auto& a : a_) a = {0, 0, 0, 1 << 30, -1, false, 0, 0, 0};
@@ -107,6 +110,26 @@ void Acq::publish(int i) {
   ready_.store(i);
 }
 
+// 電圧側の値vに対し、v'>=v となる語の最大 / v'<=v となる語の最小
+static inline int rawMax(int v) { return ((1023 - v) << DATA_SHIFT) | ((1 << DATA_SHIFT) - 1); }
+static inline int rawMin(int v) { return (1023 - v) << DATA_SHIFT; }
+
+// 条件に合う最初の語を探す(4語ずつ)。なければe以降を返す
+#define SCAN(name, op)                                                                                  \
+  static const uint16_t* name(const uint16_t* p, const uint16_t* e, int st, int T) {                    \
+    const uint16_t* e4 = e - 3 * st;                                                                    \
+    for (; p < e4; p += 4 * st) {                                                                       \
+      if (p[0] op T) return p;                                                                          \
+      if (p[st] op T) return p + st;                                                                    \
+      if (p[2 * st] op T) return p + 2 * st;                                                            \
+      if (p[3 * st] op T) return p + 3 * st;                                                            \
+    }                                                                                                   \
+    for (; p < e; p += st) if (*p op T) return p;                                                       \
+    return p;                                                                                           \
+  }
+SCAN(scanGE, >=)
+SCAN(scanLE, <=)
+
 // ---- トリガ条件: lo/hi は点の最小/最大 ----
 #define TRIG_STEP(lo, hi)                                          \
   {                                                                \
@@ -132,21 +155,35 @@ void Acq::procRaw(uint64_t wp) {
       sp_ = wp - 8 * BLOCK_WORDS; armR_ = armF_ = false;
     }
     if (sp_ < wp) {
-      const int st = nch_, L = lv_ >> 4, H = hy_ >> 4;
+      const int st = nch_, L = lv_ >> 4, H = std::max(1, hy_ >> 4);
       const bool useR = c_.slope != SLOPE_FALL, useF = c_.slope != SLOPE_RISE;
       bool armR = armR_, armF = armF_, hit = false;
       uint64_t i = sp_ + (st == 2 ? (par_ ^ c_.trigCh) : 0);
-      int v = prev_, pv = prev_;
-      while (i < wp) {
+      // 比較は語のまま行う。電圧が上がると語は小さくなる
+      const int rFire = rawMax(L), rArm = rawMin(L - H), fFire = rawMin(L), fArm = rawMax(L + H);
+      while (i < wp && !hit) {
         uint32_t o = i % RING_WORDS;
-        uint32_t end = (uint32_t)std::min<uint64_t>(RING_WORDS, o + (wp - i));
-        const uint16_t* r = ring_;
-        uint32_t k = o;
-        for (; k < end; k += st) { pv = v; v = val(r[k]); TRIG_STEP(v, v) }
-        i += k - o;
-        if (hit) break;
+        const uint16_t* q = ring_ + o;
+        const uint16_t* e = ring_ + std::min<uint64_t>(RING_WORDS, o + (wp - i));
+        const uint16_t* p = q;
+        if (useR && useF) {
+          for (; p < e; p += st) {
+            int w = *p;
+            if ((armR && w <= rFire) || (armF && w >= fFire)) { hit = true; break; }
+            if (w >= rArm) armR = true;
+            if (w <= fArm) armF = true;
+          }
+        } else if (useR) {
+          if (!armR) { p = scanGE(p, e, st, rArm); armR = p < e; }
+          if (armR) { p = scanLE(p, e, st, rFire); hit = p < e; }
+        } else {
+          if (!armF) { p = scanLE(p, e, st, fArm); armF = p < e; }
+          if (armF) { p = scanGE(p, e, st, fFire); hit = p < e; }
+        }
+        i += p - q;
       }
-      armR_ = armR; armF_ = armF; prev_ = v;
+      armR_ = armR; armF_ = armF;
+      const int v = hit ? val(ring_[i % RING_WORDS]) : 0, pv = hit && i >= (uint64_t)st ? val(ring_[(i - st) % RING_WORDS]) : v;
       if (hit) {
         trig_ = i;
         float a = pv * 16.f, b = v * 16.f;
@@ -171,45 +208,68 @@ void Acq::procRaw(uint64_t wp) {
 }
 
 // ---- 間引き ----
-void Acq::decimate(int ch, const uint16_t* p, uint32_t n) {
+template <int ST> __attribute__((always_inline)) static inline void minmax(const uint16_t* p, uint32_t k, uint32_t& mn, uint32_t& mx) {
+  uint32_t a = mn, b = mx;
+#define MM(i) { uint32_t w = p[(i) * ST]; if (w < a) a = w; if (w > b) b = w; }
+  for (; k >= 8; k -= 8, p += 8 * ST) { MM(0) MM(1) MM(2) MM(3) MM(4) MM(5) MM(6) MM(7) }
+  for (; k; k--, p += ST) MM(0)
+#undef MM
+  mn = a; mx = b;
+}
+template <int ST> __attribute__((always_inline)) static inline uint32_t total(const uint16_t* p, uint32_t k) {  // k <= 65536
+  uint32_t s = 0;
+  for (; k >= 8; k -= 8, p += 8 * ST) s += p[0] + p[ST] + p[2 * ST] + p[3 * ST] + p[4 * ST] + p[5 * ST] + p[6 * ST] + p[7 * ST];
+  for (; k; k--, p += ST) s += *p;
+  return s;
+}
+
+template <int ST> void Acq::decim(int ch, const uint16_t* p, uint32_t n) {
   Dec d = d_[ch];
-  Pt* h = h_[ch];
-  uint64_t c = hc_[ch];
-  const uint32_t D = dec_, st = nch_;
-  const uint16_t* e = p + n;
-  if (c_.mode == ACQ_SAMPLE) {
-    // cnt: 次に採る標本までの数
-    while (true) {
-      uint32_t left = (uint32_t)((e - p + st - 1) / st);
-      if (p >= e || d.cnt >= left) { if (p < e) d.cnt -= left; break; }
-      p += d.cnt * st;
-      int16_t v = (int16_t)(val(*p) << 4);
-      h[c++ & (HN - 1)] = {v, v};
-      p += st;
-      d.cnt = D - 1;
+  Pt* const h = h_[ch];
+  uint32_t c = (uint32_t)hc_[ch];                    // 下位だけで数え、最後に加える
+  const uint32_t c0 = c, D = dec_;
+  uint32_t left = (n + ST - 1) / ST;                 // このCHの標本数
+  if (c_.mode == ACQ_SAMPLE) {                       // cnt: 次に採る標本までの数
+    if (d.cnt >= left) d.cnt -= left;
+    else {
+      uint32_t k = d.cnt;
+      for (; k < left; k += D) { int16_t v = (int16_t)(val(p[k * ST]) << 4); h[c++ & (HN - 1)] = {v, v}; }
+      d.cnt = k - left;
     }
   } else if (c_.mode == ACQ_PEAK) {
-    while (p < e) {
-      uint32_t k = std::min<uint32_t>(D - d.cnt, (uint32_t)((e - p + st - 1) / st));
-      d.cnt += k;
-      int mn = d.mn, mx = d.mx;
-      for (; k; k--, p += st) { int v = val(*p); if (v < mn) mn = v; if (v > mx) mx = v; }
-      d.mn = mn; d.mx = mx;
-      if (d.cnt == D) { h[c++ & (HN - 1)] = {(int16_t)(mn << 4), (int16_t)(mx << 4)}; d = {0, 0, 1 << 30, -1}; }
+    auto put = [&](uint32_t mn, uint32_t mx) { h[c++ & (HN - 1)] = {(int16_t)(val(mx) << 4), (int16_t)(val(mn) << 4)}; };
+    if (d.cnt || left < D) {                         // 前回の続き
+      uint32_t k = std::min(D - d.cnt, left);
+      minmax<ST>(p, k, d.mn, d.mx);
+      p += k * ST; left -= k; d.cnt += k;
+      if (d.cnt == D) { put(d.mn, d.mx); d = {0, 0, 0xFFFF, 0}; }
     }
+    if (D <= 8) {
+      for (; left >= D; left -= D) {
+        uint32_t a = p[0], b = a;
+        for (uint32_t i = 1; i < D; i++) { uint32_t w = p[i * ST]; if (w < a) a = w; if (w > b) b = w; }
+        put(a, b);
+        p += D * ST;
+      }
+    } else for (; left >= D; left -= D, p += D * ST) { uint32_t a = 0xFFFF, b = 0; minmax<ST>(p, D, a, b); put(a, b); }
+    if (left && !d.cnt) { minmax<ST>(p, left, d.mn, d.mx); d.cnt = left; }
   } else {
-    while (p < e) {
-      uint32_t k = std::min<uint32_t>(D - d.cnt, (uint32_t)((e - p + st - 1) / st));
-      d.cnt += k;
-      uint32_t s = d.sum;
-      for (; k; k--, p += st) s += val(*p);
-      d.sum = s;
-      if (d.cnt == D) { int16_t v = (int16_t)(((uint64_t)s * 16 + D / 2) / D); h[c++ & (HN - 1)] = {v, v}; d.cnt = d.sum = 0; }
+    const float g = 16.f / (1 << DATA_SHIFT) / D;
+    auto put = [&](uint64_t s) { int16_t v = (int16_t)(1023.5f * 16 - 8 + .5f - (float)s * g); h[c++ & (HN - 1)] = {v, v}; };
+    if (d.cnt || left < D) {
+      uint32_t k = std::min(D - d.cnt, left);
+      d.sum += total<ST>(p, k);
+      p += k * ST; left -= k; d.cnt += k;
+      if (d.cnt == D) { put(d.sum); d.cnt = 0; d.sum = 0; }
     }
+    for (; left >= D; left -= D, p += D * ST) put(total<ST>(p, D));
+    if (left && !d.cnt) { d.sum = total<ST>(p, left); d.cnt = left; }
   }
   d_[ch] = d;
-  hc_[ch] = c;
+  hc_[ch] += c - c0;
 }
+
+void Acq::decimate(int ch, const uint16_t* p, uint32_t n) { if (nch_ == 2) decim<2>(ch, p, n); else decim<1>(ch, p, n); }
 
 void Acq::procDec(uint64_t wp) {
   wp &= ~1ull;
@@ -322,24 +382,31 @@ void Acq::procDmm(uint64_t wp) {
   rp_ = (rp_ + 3) & ~3ull;
   while (rp_ < wp) {
     uint32_t o = rp_ % RING_WORDS, n = (uint32_t)std::min<uint64_t>(RING_WORDS - o, wp - rp_);
-    if (n > 2048) n = 2048;                         // 32bitの積算があふれない長さ
+    if (n > 8192) n = 8192;                         // 32bitの積算があふれない長さ
     for (int c = 0; c < 2; c++) {
       if (!(c_.chMask >> c & 1)) continue;
-      const uint32_t off = nch_ == 2 ? (par_ ^ c) : 0, st = 4;   // 負荷を抑えるため間を抜く
+      // 最大最小と周波数は4語に1つ、積算は8語に1つの標本で行う(負荷を抑えるため)
+      const uint32_t off = nch_ == 2 ? (par_ ^ c) : 0;
       DAcc a = a_[c];
-      uint32_t s = 0, q = 0, k = 0;
-      int mn = a.mn, mx = a.mx;
-      const int hi = mid_[c] + dhy_[c], lo = mid_[c] - dhy_[c];
-      const uint16_t* p = ring_ + o + off;
-      for (uint32_t i = off; i < n; i += st, p += st, k++) {
-        int v = val(*p);
-        s += v; q += v * v;
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-        if (a.hi) { if (v < lo) a.hi = false; }
-        else if (v > hi) { a.hi = true; if (!a.cross++) a.first = rp_ + i; a.last = rp_ + i; }
+      uint32_t s = 0, q = 0, k = 0, mn = rawMin(a.mx < 0 ? 0 : a.mx), mx = a.mn > 1023 ? 0 : rawMax(a.mn);
+      if (a.mx < 0) mn = 0xFFFF;
+      const uint32_t up = rawMax(mid_[c] + dhy_[c] + 1), dn = rawMin(mid_[c] - dhy_[c] - 1);  // 上 / 下へ抜けた語
+      bool hi = a.hi;
+      const uint16_t *b = ring_ + o, *p = b + off, *e = b + n;
+      for (; p < e; p += 8) {
+        uint32_t w = p[0], v = 1023 - (w >> DATA_SHIFT);
+        s += v; q += v * v; k++;
+        for (int z = 0; ; z = 1) {
+          if (w < mn) mn = w;
+          if (w > mx) mx = w;
+          if (hi) { if (w >= dn) hi = false; }
+          else if (w <= up) { hi = true; a.last = rp_ + (p - b) + z * 4; if (!a.cross++) a.first = a.last; }
+          if (z || p + 4 >= e) break;
+          w = p[4];
+        }
       }
-      a.sum += s; a.sq += q; a.n += k; a.mn = mn; a.mx = mx;
+      a.hi = hi;
+      a.sum += s; a.sq += q; a.n += k; a.mn = val(mx); a.mx = val(mn);
       a_[c] = a;
     }
     rp_ += n;

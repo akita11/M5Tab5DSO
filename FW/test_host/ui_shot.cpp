@@ -6,11 +6,12 @@
 static uint16_t ring[RING_WORDS];
 struct Fake:HwIf{ int e=0; bool d20[2]={false,true}; Settings sv; bool has=false; AcqCfg c;
   void setAnalog(int,int,uint8_t)override{} bool div20(int c)override{return d20[c];} int encoder()override{int r=e;e=0;return r;} void setCal(bool)override{} void setEdge(bool)override{} void setBright(int)override{}
-  bool load(void*,size_t)override{return false;} void save(const void*,size_t)override{has=true;} bool demo()override{return true;}
+  bool load(void*,size_t)override{return false;} void save(const void*,size_t)override{has=true;} bool demo()override{return true;} M5Canvas*lcd=nullptr;
+  bool blitSprite(int x,int y,int w,int h,const uint16_t*s)override{ uint16_t*d=(uint16_t*)lcd->getBuffer(); for(int j=0;j<h;j++)for(int i=0;i<w;i++) d[(y+j)*1280+x+i]=s[j*w+i]; return true; }
   void acqChanged(const AcqCfg&k)override{c=k; simFill(ring,k);} };
 int main(int ac,char**av){ const char*dir=ac>1?av[1]:".";
   static Acq acq; acq.begin(ring,malloc); static Fake hw; static M5Canvas lcd; lcd.setColorDepth(16); lcd.createSprite(1280,720); lcd.fillScreen(0x1083);
-  static App app; app.begin(&lcd,&acq,&hw,malloc); uint32_t ms=1000; uint64_t wp=0; Touch t;
+  hw.lcd=&lcd; static App app; app.begin(&lcd,&acq,&hw,malloc); uint32_t ms=1000; uint64_t wp=0; Touch t;
   auto run=[&](int n){ while(n--){ app.tick(ms,t); for(int i=0;i<200;i++){wp+=BLOCK_WORDS; acq.process(wp);} ms+=20; } };
   auto tap=[&](int x,int y){ t.n=1;t.x[0]=x;t.y[0]=y; run(1); t.n=0; run(2); };
   auto drag=[&](int x,int y,int X,int Y){ t.n=1; for(int i=0;i<=10;i++){t.x[0]=x+(X-x)*i/10;t.y[0]=y+(Y-y)*i/10;run(1);} t.n=0; run(2); };

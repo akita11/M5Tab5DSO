@@ -55,7 +55,8 @@ struct AcqStat { uint32_t overrun = 0, frames = 0; float load = 0; bool armed = 
 class Acq {
  public:
   // ring: RING_WORDS語, alloc: 大きな作業領域の確保関数
-  void begin(const uint16_t* ring, void* (*alloc)(size_t));
+  // allocFast: 書き込みの多い履歴用(内部RAM)。確保できなければallocを使う
+  void begin(const uint16_t* ring, void* (*alloc)(size_t), void* (*allocFast)(size_t) = nullptr);
   void setCfg(const AcqCfg& c);
   uint32_t gen() const { return genReq_.load(); }
   void process(uint64_t wp);                       // wp: これまでに書かれた語数
@@ -70,6 +71,7 @@ class Acq {
   void procRaw(uint64_t wp);
   void procDec(uint64_t wp);
   void procDmm(uint64_t wp);
+  template <int ST> void decim(int ch, const uint16_t* p, uint32_t n);
   void decimate(int ch, const uint16_t* p, uint32_t n);
   void emit(uint64_t trig, float frac, bool triggered);
   void publish(int idx);
@@ -89,7 +91,6 @@ class Acq {
   uint64_t rp_ = 0, base_ = 0, sp_ = 0, trig_ = 0, waitFrom_ = 0;
   bool haveTrig_ = false, trigReal_ = false, armR_ = false, armF_ = false, done_ = false, ovr_ = false;
   float frac_ = 0;
-  int prev_ = 0;
   int nch_ = 1, par_ = 0;
   bool raw_ = false;
   uint32_t dec_ = 1, pre_ = 0, post_ = 0, total_ = 0, autoN_ = 0, hold_ = 0, rollN_ = 0;
@@ -97,7 +98,7 @@ class Acq {
   // 間引き
   Pt* h_[2] = {nullptr, nullptr};
   uint64_t hc_[2] = {0, 0};
-  struct Dec { uint32_t cnt, sum; int mn, mx; } d_[2];
+  struct Dec { uint32_t cnt; uint64_t sum; uint32_t mn, mx; } d_[2];
   // DMM
   struct DAcc { uint64_t n, sq, sum; int mn, mx; bool hi; uint32_t cross; uint64_t first, last; } a_[2];
   int mid_[2] = {512, 512}, dhy_[2] = {8, 8};

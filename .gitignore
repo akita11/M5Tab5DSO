@@ -1,0 +1,23 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# KiCad が自動で作るファイル
+*-backups/
+fp-info-cache
+*.kicad_prl
+*.lck
+*.bak
+_autosave-*
+*-cache.lib
+*.tmp
+~$*
+
+# ファームウエアのテスト出力
+FW/test_host/shots/
+__pycache__/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -19,6 +19,7 @@ struct HwIf {
   virtual void acqChanged(const AcqCfg&) {}
   // 画面の縦1列(x, y..y+n-1)を直接書く。使えないときはfalse
   virtual bool blitColumn(int, int, int, const uint16_t*) { return false; }
+  virtual bool blitSprite(int, int, int, int, const uint16_t*) { return false; }
   virtual void blitDone(int, int, int, int) {}
   virtual uint32_t micros() { return 0; }
 };
@@ -124,7 +125,7 @@ class App {
   uint32_t plotKey_ = 0, lastMeas_ = 0;
   int16_t pl_[2][PLOT_W], ph_[2][PLOT_W];          // 前回描いた線の範囲
   int ovY_ = -1, ovX_ = -99, ovC_[2] = {-1, -1};     // レベル線・トリガ位置・カーソルの画素位置
-  uint32_t hash_[16] = {0};
+  uint32_t hash_[24] = {0};
   Meas m_[2];
   int16_t cl_[2][PLOT_W], ch_[2][PLOT_W];
   // タッチ

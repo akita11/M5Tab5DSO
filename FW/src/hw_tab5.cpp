@@ -44,9 +44,9 @@ bool Tab5Hw::startDma() {                            // s_dmaMtxを取って呼�
     c.clk_out_gpio_num = (gpio_num_t)PIN_CLK;
     c.valid_gpio_num = GPIO_NUM_NC;
     for (auto& g : c.data_gpio_nums) g = GPIO_NUM_NC;
-    for (int i = 0; i < 10; i++) c.data_gpio_nums[i] = (gpio_num_t)PIN_D[i];
-    c.data_gpio_nums[10] = (gpio_num_t)PIN_CHID;
-    c.data_gpio_nums[11] = (gpio_num_t)PIN_OVR;
+    for (int i = 0; i < 10; i++) c.data_gpio_nums[DATA_SHIFT + i] = (gpio_num_t)PIN_D[i];
+    c.data_gpio_nums[1] = (gpio_num_t)PIN_CHID;
+    c.data_gpio_nums[0] = (gpio_num_t)PIN_OVR;
     esp_err_t e = parlio_new_rx_unit(&c, &s_rx);
     if (e != ESP_OK) { ESP_LOGE(TAG, "parlio_new_rx_unit: %s", esp_err_to_name(e)); s_rx = nullptr; return false; }
     for (int k = 0; k < 2; k++) {
@@ -87,17 +87,21 @@ void Tab5Hw::acqTask(void* arg) {
   auto h = (Tab5Hw*)arg;
   uint32_t ep = 0, last = 0;
   uint64_t wp = 0;
-  int64_t busy = 0, rep = esp_timer_get_time(), simT = rep;
+  int64_t simWords = 0, busy = 0, rep = esp_timer_get_time(), simT = rep;
   while (true) {
     if (h->demo_) {                                  // 模擬信号: 時間の経過だけを進める
       vTaskDelay(1);
       int64_t t = esp_timer_get_time();
-      wp += std::min<int64_t>((t - simT) * (FS_HZ / 1000000), 40000) & ~1ull;
+      const int64_t step = std::min<int64_t>((t - simT) * (FS_HZ / 1000000), 40000) & ~1ll;
+      wp += step; simWords += step;
       simT = t;
       h->acq_->process(wp);                          // 処理量は実際の取り込みと同じ
       int64_t e = esp_timer_get_time();
       busy += e - t;
-      if (e - rep > 1000000) { h->acq_->stat.load = (float)busy / (e - rep); busy = 0; rep = e; }
+      if (e - rep > 1000000) {                       // 進めた語数の取り込みにかかる時間との比。100%を超えたら実機では間に合わない
+        h->acq_->stat.load = (float)busy * (FS_HZ / 1000000) / std::max<int64_t>(1, simWords);
+        busy = simWords = 0; rep = e;
+      }
       continue;
     }
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
@@ -221,6 +225,21 @@ bool Tab5Hw::blitColumn(int x, int y, int n, const uint16_t* b) {
   else for (const int s = dy_; n > 0; n--, d += s) *d = *b++;
   return true;
 }
+// 16bitのスプライト(上位バイトが先)を縦横を入れ替えながら写す。32行ずつ処理してキャッシュを効かせる
+bool Tab5Hw::blitSprite(int x, int y, int w, int h, const uint16_t* src) {
+  if (!fb_) return false;
+  for (int y0 = 0; y0 < h; y0 += 32) {
+    const int n = std::min(32, h - y0);
+    for (int i = 0; i < w; i++) {
+      const uint16_t* s = src + y0 * w + i;
+      uint16_t* d = fb_ + (x + i) * dx_ + (y + y0) * dy_;
+      if (swap_) for (int k = 0; k < n; k++, s += w, d += dy_) *d = *s;
+      else for (int k = 0; k < n; k++, s += w, d += dy_) *d = __builtin_bswap16(*s);
+    }
+  }
+  M5.Display.display(x, y, w, h);
+  return true;
+}
 void Tab5Hw::blitDone(int x, int y, int w, int h) { if (fb_) M5.Display.display(x, y, w, h); }  // キャッシュから画面メモリへ
 uint32_t Tab5Hw::micros() { return (uint32_t)esp_timer_get_time(); }
 
@@ -269,7 +288,8 @@ bool Tab5Hw::begin(Acq* acq) {
     xTaskCreatePinnedToCore(ioTask, "io", 4096, this, 6, &s_ioTask, 1);
     attachInterrupt(PIN_INT, onInt, FALLING);
   }
-  acq_->begin(ring, [](size_t n) -> void* { return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM); });
+  acq_->begin(ring, [](size_t n) -> void* { return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM); },
+              [](size_t n) -> void* { return heap_caps_calloc(1, n, MALLOC_CAP_INTERNAL); });
   xTaskCreatePinnedToCore(acqTask, "acq", 8192, this, 10, &s_acqTask, 0);
   return !demo_;
 }

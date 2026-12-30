@@ -17,6 +17,6 @@ inline void simFill(uint16_t* ring, const AcqCfg& c) {
     rnd = rnd * 1664525 + 1013904223;
     int k = (int)floorf(v / c.sc[ch].lsb + c.sc[ch].zero + ((rnd >> 16) / 65536.f - .5f) * 2.2f + .5f);
     k = k < 0 ? 0 : k > 1023 ? 1023 : k;
-    ring[i] = (uint16_t)((1023 - k) | (ch ? BIT_CHID : 0));
+    ring[i] = (uint16_t)((1023 - k) << DATA_SHIFT | (ch ? BIT_CHID : 0));
   }
 }
