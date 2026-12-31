@@ -15,9 +15,9 @@ static const uint16_t CHC[2] = {C(255, 220, 40), C(60, 210, 255)}, CHD[2] = {C(9
 static uint32_t fnv(const void* p, size_t n, uint32_t h = 2166136261u) { auto b = (const uint8_t*)p; while (n--) h = (h ^ *b++) * 16777619u; return h; }
 static uint32_t hs(const char* t, uint32_t h) { return fnv(t, strlen(t), h); }
 
-void App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std::function<void(M5Canvas&)>& fn, bool force) {
+bool App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std::function<void(M5Canvas&)>& fn, bool force) {
   hash |= 1;
-  if (!force && hash_[slot] == hash) return;
+  if (!force && hash_[slot] == hash) return false;
   // 内部RAMの小さな帯に分けて描く。帯の外は切り取るので、fnは全体の座標で描けばよい
   static uint16_t band[24000];
   // 帯の境目は画面の16行ごとにそろえる(blitSpriteが16画素単位で変化を調べるため)
@@ -34,6 +34,7 @@ void App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std:
     prof.blit += hw_->micros() - t0;
   }
   hash_[slot] = hash;
+  return true;
 }
 
 // ---- 波形 ----
@@ -373,13 +374,21 @@ void App::drawStrip() {
 // ---- DMM ----
 void App::drawDmm() {
   static uint32_t seen = 0;
-  uint32_t key = dm_.seq * 64 + dmOk_ * 32 + hold_ * 16 + rel_ * 8 + s.dmode + histN_ * 7;
-  if (key == seen && hash_[11]) return;
-  seen = key;
-  prof.dmms++;
-  // 横に5段に分け、数値と棒は毎回、細かい値は3回に1回、推移は5回に1回描く
+  uint32_t key = dm_.seq * 64 + dmOk_ * 32 + hold_ * 16 + rel_ * 8 + s.dmode + histN_ * 7 + !run * 0x40000000u;
+  if (key != seen || !hash_[11]) { seen = key; dmmMore_ = true; }
+  if (!dmmMore_) return;
+  // 横に5段 x 2CH の区画に分け、内容の変わった区画を1周に1つだけ描く(操作を待たせないため)
   static const int BY[6] = {0, 64, 184, 244, 360, 512};
-  for (int c = 0; c < 2; c++) for (int p = 0; p < 5; p++) region(11 + c * 5 + p, 4 + c * 532, 60 + BY[p], 526, BY[p + 1] - BY[p], p ? (p < 3 ? dm_.seq : p == 3 ? dm_.seq / 3 : dm_.seq / 5) * 64 + (key & 63) + hold_ * 7 * dm_.seq + (histN_ < 3) : hold_ + rel_ * 2 + s.dmode * 4 + div20_[c] * 16 + 500, [&](M5Canvas& v) {
+  for (int q = 0; q < 10; q++, dmmPos_ = (dmmPos_ + 1) % 10) {
+    const int c = dmmPos_ % 2, p = dmmPos_ / 2;
+    const auto& r0 = dm_.ch[c];
+    const float x0 = s.dmode == 0 ? r0.dc : s.dmode == 1 ? r0.acrms : hypotf(r0.dc, r0.acrms), v0 = (x0 - (rel_ ? relV_[c] : 0)) * scaleOf(c);
+    uint32_t k0 = 500 + p + dmOk_ * 8 + s.dmode * 16 + div20_[c] * 64 + gain_[c] * 128 + s.probe[c] * 512;
+    if (p == 0) k0 += hold_ * 1024 + rel_ * 2048;    // 見出し
+    else if (p == 1) { char b[24]; snprintf(b, sizeof b, "%d/%d", (int)lroundf(v0 * (fabsf(v0) < .9995f ? 1e4f : 1e3f)), r0.clip + 2 * (fabsf(v0) < .9995f)); k0 = hs(b, k0); }
+    else if (p == 2) k0 = k0 * 31 + (int)(x0 / FS_VOLT[div20_[c]][gain_[c]] * 486);
+    else k0 = k0 * 31 + dm_.seq / (p == 3 ? 3 : 5) + (histN_ < 3) * 7777777u + (hold_ || !run) * dm_.seq * 5;
+    const bool drew = region(11 + c * 5 + p, 4 + c * 532, 60 + BY[p], 526, BY[p + 1] - BY[p], k0, [&](M5Canvas& v) {
     const int o = BY[p];
     const auto& r = dm_.ch[c];
     char b[32];
@@ -439,7 +448,10 @@ void App::drawDmm() {
       eng(b, (mid + sp / 2) * k, "V", 4, true); v.drawString(b, 24, gy + 4);
       eng(b, (mid - sp / 2) * k, "V", 4, true); v.drawString(b, 24, gy + gh - 18);
     }
-  });
+    });
+    if (drew) { prof.dmms++; dmmPos_ = (dmmPos_ + 1) % 10; return; }
+  }
+  dmmMore_ = false;
 }
 
 // ---- タッチ ----

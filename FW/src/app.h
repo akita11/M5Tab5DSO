@@ -104,7 +104,8 @@ class App {
   void drawChrome();
   void drawStrip();
   void drawDmm();
-  void region(int slot, int x, int y, int w, int h, uint32_t hash, const std::function<void(M5Canvas&)>& fn, bool force = false);
+  int dmmPos_ = 0; bool dmmMore_ = true;             // DMM画面を1周に1区画ずつ描くための位置
+  bool region(int slot, int x, int y, int w, int h, uint32_t hash, const std::function<void(M5Canvas&)>& fn, bool force = false);
   void job(const DmmOut& o);
   void startJob(int j);
   void jobCfg(int g1, int g2, uint8_t mask, bool rawCode, bool swap);

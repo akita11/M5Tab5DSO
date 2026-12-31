@@ -19,7 +19,7 @@ int main(int ac,char**av){ const char*dir=ac>1?av[1]:".";
   auto run=[&](int n){ while(n--){ app.tick(ms,t); for(int i=0;i<200;i++){wp+=BLOCK_WORDS; acq.process(wp);} ms+=20; } };
   auto tap=[&](int x,int y){ t.n=1;t.x[0]=x;t.y[0]=y; run(1); t.n=0; run(2); };
   auto drag=[&](int x,int y,int X,int Y){ t.n=1; for(int i=0;i<=10;i++){t.x[0]=x+(X-x)*i/10;t.y[0]=y+(Y-y)*i/10;run(1);} t.n=0; run(2); };
-  int bad=0; auto same=[&](const char*n){ app.tick(ms,t); static M5Canvas o; if(!o.getBuffer()){o.setColorDepth(16);o.createSprite(1280,720);} memcpy(o.getBuffer(),lcd.getBuffer(),1280*720*2); if(app.s.dmm){ int d=0; hw.blitInvalidate(); lcd.fillScreen(0x1083); app.redrawChrome(); app.tick(ms,t); for(int y=60;y<720;y++) for(int x=4;x<1062;x++) if(!(x>=530&&x<536)&&!(y>=572&&y<574)) d+=o.readPixel(x,y)!=lcd.readPixel(x,y); if(d){bad++;printf("NG DMM %d画素\n",d);} return; } app.redrawAll(); app.tick(ms,t); int d=0; for(int y=60;y<572;y++) for(int x=36;x<1036;x++) d+=o.readPixel(x,y)!=lcd.readPixel(x,y); if(d){bad++;printf("NG 差分描画 %s: %d画素\n",n,d);} };
+  int bad=0; auto same=[&](const char*n){ for(int i=0;i<12;i++) app.tick(ms,t); static M5Canvas o; if(!o.getBuffer()){o.setColorDepth(16);o.createSprite(1280,720);} memcpy(o.getBuffer(),lcd.getBuffer(),1280*720*2); if(app.s.dmm){ int d=0,lo=0; hw.blitInvalidate(); lcd.fillScreen(0x1083); app.redrawChrome(); for(int i=0;i<12;i++) app.tick(ms,t); for(int y=60;y<720;y++) for(int x=4;x<1062;x++) if(!(x>=530&&x<536)&&!(y>=572&&y<574)) { bool e=o.readPixel(x,y)!=lcd.readPixel(x,y); (y>=304&&y<572?lo:d)+=e; } if(d){bad++;printf("NG DMM %d画素\n",d);} printf("DMM 間引いて描く区画の差 %d画素\n",lo); return; } app.redrawAll(); app.tick(ms,t); int d=0; for(int y=60;y<572;y++) for(int x=36;x<1036;x++) d+=o.readPixel(x,y)!=lcd.readPixel(x,y); if(d){bad++;printf("NG 差分描画 %s: %d画素\n",n,d);} };
   int k=0; auto shot=[&](const char*n){ same(n); size_t l=0; void*p=lcd.createPng(&l,0,0,1280,720); char f[256]; snprintf(f,256,"%s/%02d_%s.png",dir,k++,n); FILE*o=fopen(f,"wb"); fwrite(p,1,l,o); fclose(o); free(p); printf("%s f=%.4g ti=%d vi=%d,%d pos=%.2f,%.2f lev=%.3f hpos=%.2f\n",f,0.,app.s.ti,app.s.vi[0],app.s.vi[1],app.s.pos[0],app.s.pos[1],app.s.level,app.s.hpos); };
   run(60); shot("start");
   tap(1120,95); run(120); shot("autoset");
@@ -34,5 +34,5 @@ int main(int ac,char**av){ const char*dir=ac>1?av[1]:".";
   app.s.ti=8; app.press(I_HZERO); app.tab=T_UTIL; run(5); app.press(I_ZERO); run(30); shot("zerocal_abort");
   app.press(I_HWCHK); run(80); shot("hwcheck"); run(300);
   app.s.trigMode=1; app.press(I_SINGLE); run(20); shot("single");
-  app.press(I_DSODMM); run(100); hw.all=hw.wr=0; run(100); printf("DMM 書いた割合 %.1f%%\n",100.*hw.wr/hw.all); shot("dmm"); printf("saved=%d 差分描画のNG=%d\n",hw.has,bad);
+  app.press(I_DSODMM); for(int i=0;i<12;i++){ run(23); same("dmm"); } hw.all=hw.wr=0; run(100); printf("DMM 書いた割合 %.1f%%\n",100.*hw.wr/hw.all); shot("dmm"); printf("saved=%d 差分描画のNG=%d\n",hw.has,bad);
 }

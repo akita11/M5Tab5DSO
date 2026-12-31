@@ -19,7 +19,7 @@ void setup() {
   hw.initBlit();
   M5.Display.fillScreen(M5.Display.color565(16, 18, 24));
   bool board = hw.begin(&acq);
-  Serial.printf("M5Tab5DSO: %s\n", board ? "拡張ボードを検出" : "拡張ボードなし (デモ動作)");
+  Serial.printf("M5Tab5DSO: %s  CPU %luMHz  chip rev %d\n", board ? "拡張ボードを検出" : "拡張ボードなし (デモ動作)", (unsigned long)getCpuFrequencyMhz(), (int)ESP.getChipRevision());
   app.begin(&M5.Display, &acq, &hw, [](size_t n) -> void* { return heap_caps_calloc(1, n, n <= 8192 ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM); });
 }
 
