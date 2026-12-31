@@ -44,7 +44,7 @@
 		(exclude_from_sim no) (in_bom yes) (on_board yes)
 		(property "Reference" "U" (at 0 20 0) (effects (font (size 1.27 1.27))))
 		(property "Value" "TPS65133DPD" (at 0 -20 0) (effects (font (size 1.27 1.27))))
-		(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.5mm" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.45mm" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Datasheet" "https://www.ti.com/lit/ds/symlink/tps65133.pdf" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Description" "Split-rail converter +/-5V 250mA, WSON-12" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(symbol "TPS65133DPD_0_1"

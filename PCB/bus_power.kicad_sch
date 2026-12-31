@@ -2397,7 +2397,7 @@
 					)
 				)
 			)
-			(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.5mm"
+			(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.45mm"
 				(at 0 0 0)
 				(effects
 					(font
@@ -3732,7 +3732,7 @@
 		(uuid "939a8631-ba5a-5398-8bcf-15b1b3eda5e3")
 		(property "Reference" "U502" (at 266.7000 107.4420 0) (effects (font (size 1.27 1.27)) (justify left)))
 		(property "Value" "TPS65133DPD" (at 266.7000 109.4740 0) (effects (font (size 1.27 1.27)) (justify left)))
-		(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.5mm" (at 279.4000 127.0000 0) (effects (font (size 1.27 1.27)) (hide yes)))
+		(property "Footprint" "M5Tab5DSO:TI_DPD_WSON-12-1EP_3x3mm_P0.45mm" (at 279.4000 127.0000 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Datasheet" "" (at 279.4000 127.0000 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "Description" "" (at 279.4000 127.0000 0) (effects (font (size 1.27 1.27)) (hide yes)))
 		(property "MPN" "TPS65133DPDR" (at 279.4000 127.0000 0) (effects (font (size 1.27 1.27)) (hide yes)))
