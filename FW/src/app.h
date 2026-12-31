@@ -20,6 +20,7 @@ struct HwIf {
   // 画面の縦1列(x, y..y+n-1)を直接書く。使えないときはfalse
   virtual bool blitColumn(int, int, int, const uint16_t*) { return false; }
   virtual bool blitSprite(int, int, int, int, const uint16_t*) { return false; }
+  virtual void blitInvalidate() {}                                // blitSprite以外で画面を書いたあとに呼ぶ
   virtual void blitDone(int, int, int, int) {}
   virtual bool flush() { return false; }                        // 直接書いた分を画面に反映する。何かしたらtrue
   virtual uint32_t micros() { return 0; }
@@ -76,8 +77,9 @@ class App {
   Id focus = I_TDIV;
   Tab tab = T_CH1;
   bool run = true;
-  struct Prof { uint32_t calc = 0, plot = 0, other = 0, draws = 0, dmm = 0, dmms = 0, sync = 0, syncs = 0; } prof;  // 処理時間[us]の合計
+  struct Prof { uint32_t calc = 0, plot = 0, other = 0, draws = 0, dmm = 0, dmms = 0, sync = 0, syncs = 0, blit = 0; } prof;  // 処理時間[us]の合計
   const char* status(char* b, size_t n);             // ログ用: 今の設定と状態
+  void redrawChrome() { for (auto& h : hash_) h = 0; redraw_ = true; }
   void redrawAll() { plotKey_ = 0; redraw_ = true; }
   void press(Id id);
   void adjust(Id id, int d);

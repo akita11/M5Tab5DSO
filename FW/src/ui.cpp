@@ -20,15 +20,18 @@ void App::region(int slot, int x, int y, int w, int h, uint32_t hash, const std:
   if (!force && hash_[slot] == hash) return;
   // 内部RAMの小さな帯に分けて描く。帯の外は切り取るので、fnは全体の座標で描けばよい
   static uint16_t band[24000];
-  const int bh = std::min<int>(h, sizeof band / 2 / w);
-  for (int y0 = 0; y0 < h; y0 += bh) {
-    const int n = std::min(bh, h - y0);
+  // 帯の境目は画面の16行ごとにそろえる(blitSpriteが16画素単位で変化を調べるため)
+  const int bh = sizeof band / 2 / w & ~15;
+  for (int y0 = 0, n; y0 < h; y0 += n) {
+    n = std::min(bh - (y + y0) % 16, h - y0);
     M5Canvas cv;
     cv.setBuffer(band - y0 * w, w, h, 16);
     cv.setClipRect(0, y0, w, n);
     cv.fillRect(0, y0, w, n, BG);
     fn(cv);
+    const uint32_t t0 = hw_->micros();
     if (!hw_->blitSprite(x, y + y0, w, n, band)) d_->pushImage(x, y + y0, w, n, (const lgfx::swap565_t*)band);
+    prof.blit += hw_->micros() - t0;
   }
   hash_[slot] = hash;
 }

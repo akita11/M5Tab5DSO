@@ -225,21 +225,42 @@ bool Tab5Hw::blitColumn(int x, int y, int n, const uint16_t* b) {
   else for (const int s = dy_; n > 0; n--, d += s) *d = *b++;
   return true;
 }
-// 16bitのスプライト(上位バイトが先)を縦横を入れ替えながら写す。32行ずつ処理してキャッシュを効かせる
+// 16bitのスプライト(上位バイトが先)を縦横を入れ替えながら写す。
+// 画面メモリ(PSRAM)への書き込みは遅いので、縦16画素ごとに前回との違いを調べ、同じなら書かない
 bool Tab5Hw::blitSprite(int x, int y, int w, int h, const uint16_t* src) {
   if (!fb_) return false;
-  for (int y0 = 0; y0 < h; y0 += 32) {
-    const int n = std::min(32, h - y0);
+  const int W = M5.Display.width();
+  if (!seg_) {
+    seg_ = (uint32_t*)heap_caps_calloc(W * (M5.Display.height() / 16 + 1), 4, MALLOC_CAP_SPIRAM);
+    if (!seg_) return false;
+  }
+  int x0 = 9999, x1 = -1;
+  for (int y0 = 0, n; y0 < h; y0 += n) {
+    const int ya = y + y0;
+    n = std::min(16 - ya % 16, h - y0);
+    const bool whole = n == 16;
+    uint32_t* sg = seg_ + (ya / 16) * W + x;
+    const uint16_t* row = src + y0 * w;
     for (int i = 0; i < w; i++) {
-      const uint16_t* s = src + y0 * w + i;
-      uint16_t* d = fb_ + (x + i) * dx_ + (y + y0) * dy_;
-      if (swap_) for (int k = 0; k < n; k++, s += w, d += dy_) *d = *s;
-      else for (int k = 0; k < n; k++, s += w, d += dy_) *d = __builtin_bswap16(*s);
+      uint16_t c[16];
+      uint32_t hv = 2166136261u;
+      const uint16_t* s = row + i;
+      for (int k = 0; k < n; k++, s += w) { c[k] = *s; hv = (hv ^ *s) * 16777619u; }
+      hv |= 1;
+      if (whole && sg[i] == hv) continue;
+      sg[i] = whole ? hv : 0;                        // 一部だけのときは比べられないので毎回書く
+      uint16_t* d = fb_ + (x + i) * dx_ + ya * dy_;
+      if (swap_) for (int k = 0; k < n; k++, d += dy_) *d = c[k];
+      else for (int k = 0; k < n; k++, d += dy_) *d = __builtin_bswap16(c[k]);
+      if (i < x0) x0 = i;
+      if (i > x1) x1 = i;
     }
   }
-  blitDone(x, y, w, h);
+  if (x1 >= 0) blitDone(x + x0, y, x1 - x0 + 1, h);
   return true;
 }
+void Tab5Hw::blitInvalidate() { if (seg_) memset(seg_, 0, M5.Display.width() * (M5.Display.height() / 16 + 1) * 4); }
+
 // キャッシュから画面メモリへの書き戻しは範囲が広く時間がかかるので、1周に1回にまとめる
 void Tab5Hw::blitDone(int x, int, int w, int) { fx0_ = std::min(fx0_, x); fx1_ = std::max(fx1_, x + w - 1); }
 bool Tab5Hw::flush() {

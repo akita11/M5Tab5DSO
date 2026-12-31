@@ -185,7 +185,7 @@ void App::press(Id id) {
       run = !run; single_ = false; break;
     case I_SINGLE: run = true; single_ = true; break;
     case I_AUTOSET: startJob(1); return;
-    case I_DSODMM: s.dmm ^= 1; tab = s.dmm ? T_DMM : T_CH1; focus = s.dmm ? I_NONE : I_V1; dmOk_ = false; run = true; single_ = false; hold_ = rel_ = false; histN_ = 0; dg_[0] = dg_[1] = 0; memset(hash_, 0, sizeof hash_); plotKey_ = 0; if (d_) d_->fillRect(0, 56, 1066, 570, 0u); break;
+    case I_DSODMM: s.dmm ^= 1; tab = s.dmm ? T_DMM : T_CH1; focus = s.dmm ? I_NONE : I_V1; dmOk_ = false; run = true; single_ = false; hold_ = rel_ = false; histN_ = 0; dg_[0] = dg_[1] = 0; memset(hash_, 0, sizeof hash_); plotKey_ = 0; if (d_) { d_->fillRect(0, 56, 1066, 570, 0u); hw_->blitInvalidate(); } break;
     case I_ON1: case I_ON2: { int c = id == I_ON2; if (s.on[c] && !s.on[!c]) { toast("CHを両方OFFにはできません"); return; } s.on[c] ^= 1; break; }
     case I_PR1: s.probe[0] ^= 1; break;
     case I_PR2: s.probe[1] ^= 1; break;
